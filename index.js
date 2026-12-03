@@ -311,7 +311,7 @@ class Install extends ReadyResource {
 
     if (isBin) {
       try {
-        if (!this.to) fs.mkdirSync(path.dirname(dest), { recursive: true })
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
         this._move(from, dest)
       } catch (err) {
         if (err.code === 'EACCES' || err.code === 'EPERM') {
@@ -324,6 +324,7 @@ class Install extends ReadyResource {
       if (!isWindows) this._addToPath(path.join(os.homedir(), '.local', 'bin'))
     } else {
       try {
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
         this._move(from, dest)
       } catch (err) {
         if (err.code === 'EACCES' || err.code === 'EPERM') {

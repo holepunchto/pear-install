@@ -38,6 +38,19 @@ test('successful bin install via testnet', { skip: isWindows }, async function (
   t.is(fs.readFileSync(path.join(target, 'tbin'), 'utf8'), 'BIN', 'bin written to target')
 })
 
+test('--to creates missing target directory', { skip: isWindows }, async function (t) {
+  const testnet = await createTestnet(3, t.teardown)
+  const key = await seed(t, {
+    bootstrap: testnet.bootstrap,
+    manifest: { name: 'tbin', bin: 'cli.js' },
+    files: { ['/by-arch/' + arch + '/app/tbin']: 'BIN' }
+  })
+  const link = plink.serialize({ drive: { key } })
+  const target = path.join(await tmp(t), 'a', 'b')
+  await run(['--to', target, '--dht-bootstrap', bootstrapArg(testnet), link])
+  t.ok(fs.existsSync(path.join(target, 'tbin')))
+})
+
 test(
   'installs pinned version when link encodes a length (checkout)',
   { skip: isWindows },
