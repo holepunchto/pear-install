@@ -22,7 +22,7 @@ function ERR_EXISTS(msg, info = null) {
 }
 
 class Install extends ReadyResource {
-  constructor({ link, arch = process.arch, only, to, timeout = 30_000, corestore, swarm }) {
+  constructor({ link, arch = process.arch, only, to, force, timeout = 30_000, corestore, swarm }) {
     super()
     if (!corestore) throw new Error('corestore is required')
     if (!swarm) throw new Error('swarm is required')
@@ -31,6 +31,7 @@ class Install extends ReadyResource {
     this.arch = arch
     this.only = only
     this.to = to
+    this.force = force
     this.timeout = timeout
     this.state = null
     this.targets = []
@@ -214,7 +215,10 @@ class Install extends ReadyResource {
     const toInstall = []
 
     for (const target of targets) {
-      if (target.ext === '.msix' ? this._hasInstalledMsix(name) : fs.existsSync(target.dest)) {
+      const occupied =
+        target.ext === '.msix' ? this._hasInstalledMsix(name) : fs.existsSync(target.dest)
+
+      if (occupied && this.force !== true) {
         exists.push({ filename: target.filename, dest: target.dest, ext: target.ext })
         continue
       }
@@ -226,7 +230,7 @@ class Install extends ReadyResource {
       const lines = exists.map(({ filename, dest }) => '  ' + (dest ?? filename))
       const header = isWindows ? 'Already installed:' : 'Refusing to overwrite existing:'
       throw ERR_EXISTS(
-        `${header}\n${lines.join('\n')}\nTo reinstall, manually remove then rerun command`
+        `${header}\n${lines.join('\n')}\nTo reinstall: --force, or manually remove then rerun command`
       )
     }
 
