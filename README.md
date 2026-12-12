@@ -8,6 +8,8 @@ The published binary. With no `link`, installs the Pear platform. With a `pear:/
 npx pear-install [link]
 ```
 
+Set `pear.disclaimer.text` in `package.json` to show a notice and `pear.disclaimer.prompt: true` to ask before installing. `pear.terms.url` shows a terms link; `pear.terms.inApp: true` says the app will ask for acceptance on first open.
+
 ### Flags
 
 - `--arch <arch>` — target architecture (e.g. `x64` or `arm64`; defaults to `process.arch`)
@@ -15,6 +17,7 @@ npx pear-install [link]
 - `--only <paths>` — comma-separated filenames to install
 - `--timeout <seconds>` — network timeout (default `30`)
 - `--dht-bootstrap <nodes>` — comma-separated `host:port`
+- `--yes` — confirm installation without prompting; still displays the notice
 - `--json` — newline-delimited JSON output (one `{ cmd: 'install', tag, data }` per line)
 
 ### Default install destinations
@@ -110,8 +113,7 @@ For embedding in another CLI. Wraps `Install` as a `pear-opstream` of `{ tag, da
 ```js
 const InstallCmd = require('pear-install/cmd')
 
-const stream = new InstallCmd({ link, arch, to, only, bootstrap, timeout })
-await InstallCmd.output(json, stream)
+await InstallCmd.runner(cmd, (opts) => ipc.install(opts))
 ```
 
 ### Tags
@@ -132,9 +134,9 @@ Drains `stream` to STDOUT.
 
 Returns the `final` record.
 
-### `await InstallCmd.runner(cmd)`
+### `await InstallCmd.runner(cmd[, run])`
 
-Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner. Creates `InstallCmd` instance and passes it to `InstallCmd.output`
+Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner, or supply `run(opts)` to send the requests over IPC.
 
 - `cmd` is a [paparam](https://github.com/holepunchto/paparam) `cmd` instance
 
