@@ -7,7 +7,8 @@
   "author": "Holepunch Inc",
   "license": "Apache-2.0",
   "files": [
-    "cmd.js"
+    "cmd.js",
+    "notice.js"
   ],
   "bin": "bin.js",
   "exports": {
@@ -53,6 +54,7 @@
     "flag --timeout <seconds>": "Advanced. Override network timeout (30s)",
     "flag --to <dir>": "Advanced. Override install target directory",
     "flag --dht-bootstrap <nodes>": "Advanced. Custom DHT bootstrap",
+    "flag --yes": "Confirm installation without prompting",
     "flag --json": "Newline delimited JSON output"
   },
   "pear": {

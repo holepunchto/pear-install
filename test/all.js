@@ -9,6 +9,7 @@ async function runTests() {
 
   await import('./index.test.js')
   await import('./e2e.test.js')
+  await import('./notice.test.js')
 
   test.resume()
 }
