@@ -19,6 +19,9 @@ class InstallCmd extends Opstream {
   static outputs = {
     notice: ({ text }) => text,
     confirmation: () => '\nConfirmed via --yes\n',
+    installing: ({ link }) => `Installing... ${link}`,
+    app: ({ app, version, upgrade, dest, key, verlink }) =>
+      `App: ${app}\nVersion: ${version}\nLink: ${typeof upgrade === 'string' ? upgrade : JSON.stringify(upgrade, null, 2)}\nVerlink: ${verlink}\nPathname: ${key}\nTarget: ${dest}`,
     stats({ download, peers }) {
       const dl =
         download.bytes + download.speed === 0
