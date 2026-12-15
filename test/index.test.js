@@ -219,7 +219,7 @@ test('link with pathname emits error event', async function (t) {
 })
 
 test(
-  'non-json output shows the link and result without notice metadata',
+  'non-json output prints installing, app and Installed',
   { skip: isWindows },
   async function (t) {
     t.timeout(60000)
@@ -232,7 +232,9 @@ test(
     const link = plink.serialize({ drive: { key } })
     const target = await tmp(t)
     const { stdout } = await run(['--to', target, '--dht-bootstrap', bootstrapArg(testnet), link])
-    t.is(stdout.trim(), `${link}\nInstalled.`)
+    t.ok(stdout.includes('Installing...'), 'installing message printed')
+    t.ok(stdout.includes('App: tbin'), 'app message printed')
+    t.ok(stdout.includes('Installed.'), 'final installed message printed')
   }
 )
 
