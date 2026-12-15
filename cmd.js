@@ -18,7 +18,7 @@ const down = isWindows ? '↓' : '⬇'
 class InstallCmd extends Opstream {
   static outputs = {
     notice: ({ text }) => text,
-    confirmation: () => '\nContinue to install? yes (--yes)',
+    confirmation: () => '\nConfirmed via --yes\n',
     stats({ download, peers }) {
       const dl =
         download.bytes + download.speed === 0
@@ -144,7 +144,10 @@ async function confirm(notice) {
     for await (const chunk of input) {
       line += chunk.toString()
       const end = line.search(/[\r\n]/)
-      if (end !== -1) return /^y(?:es)?$/i.test(line.slice(0, end).trim())
+      if (end !== -1) {
+        stdout.write('\n')
+        return /^y(?:es)?$/i.test(line.slice(0, end).trim())
+      }
     }
     return false
   } finally {
