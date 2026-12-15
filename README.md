@@ -79,7 +79,7 @@ await corestore.close()
 ### Events
 
 - `notice` → `{ text, prompt }` — formatted publisher/license/disclaimer/terms text, derived from `pear.disclaimer` and `pear.terms` in the app's `package.json`
-- `confirmation` → `{ source: '--yes' }` — emitted instead of calling `confirm` when `yes` is set
+- `confirmation` — emitted instead of calling `confirm` when `yes` is set
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`
@@ -124,7 +124,7 @@ await InstallCmd.output(json, stream)
 ### Tags
 
 - `notice` → `{ text, prompt }`
-- `confirmation` → `{ source: '--yes' }`
+- `confirmation`
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`

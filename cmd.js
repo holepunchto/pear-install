@@ -18,7 +18,7 @@ const down = isWindows ? '↓' : '⬇'
 class InstallCmd extends Opstream {
   static outputs = {
     notice: ({ text }) => text,
-    confirmation: () => 'Continue to install? yes (--yes)',
+    confirmation: () => '\nContinue to install? yes (--yes)',
     stats({ download, peers }) {
       const dl =
         download.bytes + download.speed === 0
@@ -108,8 +108,8 @@ class InstallCmd extends Opstream {
     install.on('notice', (data) => {
       this.push({ tag: 'notice', data })
     })
-    install.on('confirmation', (data) => {
-      this.push({ tag: 'confirmation', data })
+    install.on('confirmation', () => {
+      this.push({ tag: 'confirmation' })
     })
     install.on('installing', (data) => {
       this.push({ tag: 'installing', data })
@@ -134,8 +134,9 @@ class InstallCmd extends Opstream {
   }
 }
 
-async function confirm() {
+async function confirm(notice) {
   const { stdin, stdout } = process
+  stdout.write(notice.text + '\n\n')
   const input = new stdin.constructor(stdin.fd)
   let line = ''
   try {

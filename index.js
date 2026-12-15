@@ -79,14 +79,18 @@ class Install extends ReadyResource {
     await this._openDrive({ timeout, parsed })
     this.state = await this._readManifestState()
     const { notice, bin, name } = this.state
-    this.emit('notice', notice)
     if (notice.prompt) {
-      if (this.yes) this.emit('confirmation', { source: '--yes' })
-      else if (this.confirm) {
-        if (!(await this.confirm())) throw ERR_OPERATION_FAILED('Install cancelled.')
+      if (this.yes) {
+        this.emit('notice', notice)
+        this.emit('confirmation')
+      } else if (this.confirm) {
+        if (!(await this.confirm(notice))) throw ERR_OPERATION_FAILED('Install cancelled.')
       } else {
+        this.emit('notice', notice)
         throw ERR_INVALID_INPUT('Install requires confirmation. Pass --yes to continue.')
       }
+    } else {
+      this.emit('notice', notice)
     }
 
     const appPath = '/by-arch/' + host + '/app/'

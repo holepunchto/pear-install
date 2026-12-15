@@ -64,7 +64,6 @@ test('JSON install shows the notice and requires --yes', { skip: isWindows }, as
   const confirmation = events.findIndex((e) => e.tag === 'confirmation')
   t.ok(notice !== -1 && confirmation > notice, 'notice precedes confirmation')
   t.is(events[notice]?.data.text, 'tbin\nLicense: not declared\n\nDemo only.')
-  t.is(events[confirmation]?.data.source, '--yes')
   t.is(events.find((e) => e.tag === 'final')?.data.success, true)
   t.is(fs.readFileSync(path.join(target, 'tbin'), 'utf8'), 'BIN', 'bin written to target')
 })
