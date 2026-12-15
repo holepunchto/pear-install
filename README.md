@@ -41,6 +41,8 @@ const Install = require('pear-install')
 - `to` _(string, optional)_ — target directory
 - `only` _(string, optional)_ — comma-separated filenames
 - `timeout` _(number, optional)_ — milliseconds, default `30000`
+- `yes` _(boolean, optional)_ — skip the confirmation prompt when the app's disclaimer requests one
+- `confirm` _(function, optional)_ — `async () => boolean`; called to ask for confirmation when the disclaimer requests a prompt and `yes` is not set. Installation is refused if omitted.
 - `corestore` _(Corestore, required)_ — injected corestore; not closed by `install.close()`
 - `swarm` _(Hyperswarm, required)_ — injected swarm; not destroyed by `install.close()`
 
@@ -76,6 +78,8 @@ await corestore.close()
 
 ### Events
 
+- `notice` → `{ text, prompt }` — formatted publisher/license/disclaimer/terms text, derived from `pear.disclaimer` and `pear.terms` in the app's `package.json`
+- `confirmation` → `{ source: '--yes' }` — emitted instead of calling `confirm` when `yes` is set
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`
@@ -113,11 +117,14 @@ For embedding in another CLI. Wraps `Install` as a `pear-opstream` of `{ tag, da
 ```js
 const InstallCmd = require('pear-install/cmd')
 
-await InstallCmd.runner(cmd, (opts) => ipc.install(opts))
+const stream = new InstallCmd({ link, arch, to, only, bootstrap, timeout, yes, confirm })
+await InstallCmd.output(json, stream)
 ```
 
 ### Tags
 
+- `notice` → `{ text, prompt }`
+- `confirmation` → `{ source: '--yes' }`
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`
@@ -134,9 +141,9 @@ Drains `stream` to STDOUT.
 
 Returns the `final` record.
 
-### `await InstallCmd.runner(cmd[, run])`
+### `await InstallCmd.runner(cmd)`
 
-Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner, or supply `run(opts)` to send the requests over IPC.
+Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner. Creates an `InstallCmd` instance and passes it to `InstallCmd.output`.
 
 - `cmd` is a [paparam](https://github.com/holepunchto/paparam) `cmd` instance
 

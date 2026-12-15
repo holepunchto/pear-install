@@ -16,6 +16,7 @@ const {
   ERR_INVALID_INPUT,
   ERR_INVALID_MANIFEST,
   ERR_NOT_FOUND,
+  ERR_OPERATION_FAILED,
   ERR_PERMISSION_REQUIRED,
   ERR_UNKNOWN
 } = PearError
@@ -28,19 +29,15 @@ function ERR_EXISTS(msg, info = null) {
   return new PearError(msg, ERR_EXISTS, info)
 }
 
-function revisionUnavailable() {
-  return ERR_INVALID_INPUT('The requested install revision is unavailable. Review the link again.')
-}
-
 class Install extends ReadyResource {
   constructor({
     link,
-    reviewLink,
-    manifestHash,
     arch = process.arch,
     only,
     to,
     timeout = 30_000,
+    yes,
+    confirm,
     corestore,
     swarm
   }) {
@@ -48,13 +45,13 @@ class Install extends ReadyResource {
     if (!corestore) throw new Error('corestore is required')
     if (!swarm) throw new Error('swarm is required')
     this.doneFinding = null
-    this.link = reviewLink ?? link
-    this.review = reviewLink !== undefined
-    this.manifestHash = manifestHash
+    this.link = link
     this.arch = arch
     this.only = only
     this.to = to
     this.timeout = timeout
+    this.yes = yes
+    this.confirm = confirm
     this.state = null
     this.targets = []
     this.base = null
@@ -72,27 +69,24 @@ class Install extends ReadyResource {
     }
   }
   async _install() {
-    const { link, review, manifestHash: reviewedHash, arch, only } = this
+    const { link, arch, only, to, timeout } = this
     const parsed = plink.parse(link)
     if (parsed.pathname) throw new Error('Link must not have pathname')
 
     const host = process.platform + '-' + arch
-    if (!review) this.emit('installing', { link, host })
+    this.emit('installing', { link, host })
 
-    await this._openDrive(parsed)
+    await this._openDrive({ timeout, parsed })
     this.state = await this._readManifestState()
-    const { notice, manifestHash, bin, name } = this.state
-    if (review) {
-      this.emit('final', { success: true, verlink: this.verlink, notice, manifestHash })
-      return
-    }
-    if (reviewedHash !== undefined && reviewedHash !== manifestHash) {
-      throw ERR_INVALID_INPUT(
-        'Application manifest does not match the review. Review the link again.'
-      )
-    }
-    if (notice.prompt && (reviewedHash === undefined || parsed.drive.fork === null)) {
-      throw ERR_INVALID_INPUT('This app requires a reviewed, versioned install link')
+    const { notice, bin, name } = this.state
+    this.emit('notice', notice)
+    if (notice.prompt) {
+      if (this.yes) this.emit('confirmation', { source: '--yes' })
+      else if (this.confirm) {
+        if (!(await this.confirm())) throw ERR_OPERATION_FAILED('Install cancelled.')
+      } else {
+        throw ERR_INVALID_INPUT('Install requires confirmation. Pass --yes to continue.')
+      }
     }
 
     const appPath = '/by-arch/' + host + '/app/'
@@ -121,31 +115,27 @@ class Install extends ReadyResource {
     this.emit('final', { success: true, installed, exists })
   }
 
-  async _openDrive(parsed) {
-    const { key, fork, length: requestedLength } = parsed.drive
-    this.drive = new Hyperdrive(this.corestore.session(), key)
+  async _openDrive({ timeout, parsed }) {
+    const rand = crypto.randomBytes(16).toString('hex')
+    this.base = path.join(os.tmpdir(), 'pear-install-' + rand)
+    fs.mkdirSync(this.base, { recursive: true })
+
+    this.drive = new Hyperdrive(this.corestore.session(), parsed.drive.key)
     this.rootDrive = this.drive
 
     await this.drive.ready()
     this.doneFinding = this.drive.findingPeers()
-    const core = this.drive.core
 
-    if (fork === null || core.fork !== fork || core.length < requestedLength) {
-      await this._withTimeout(core.update({ wait: true }))
-    }
+    await this._waitForUpdate(timeout)
 
-    const length = requestedLength ?? core.length
-    // A checkout beyond the available length is live, not a snapshot.
-    if (fork !== null && (length < 1 || length > core.length)) throw revisionUnavailable()
-    this.drive = this.drive.checkout(length)
+    const length = Number.isInteger(parsed.drive.length)
+      ? parsed.drive.length
+      : this.drive.core.length
+    this.drive = this.drive.checkout?.(length) ?? this.drive
     await this.drive.ready()
-    await this.drive.core.ready()
-    if (fork !== null && this.drive.core.fork !== fork) throw revisionUnavailable()
-    this.verlink = plink.serialize({ drive: { key, fork: this.drive.core.fork, length } })
   }
 
-  async _withTimeout(request) {
-    const { timeout } = this
+  async _waitForUpdate(timeout = this.timeout) {
     let countdown = null
     const timeoutPromise = new Promise((_, reject) => {
       countdown = setTimeout(() => {
@@ -153,15 +143,12 @@ class Install extends ReadyResource {
       }, timeout)
     })
 
-    try {
-      return await Promise.race([request, timeoutPromise])
-    } finally {
-      clearTimeout(countdown)
-    }
+    await Promise.race([this.drive.core.update({ wait: true }), timeoutPromise])
+    clearTimeout(countdown)
   }
 
   async _readManifestState() {
-    const pkg = await this._withTimeout(this.drive.get('/package.json'))
+    const pkg = await this.drive.get('/package.json')
     if (pkg === null) throw ERR_INVALID_MANIFEST('Unable to read application package.json')
     const manifest = JSON.parse(pkg.toString())
     const { name, productName, version, upgrade, bin } = manifest
@@ -169,7 +156,6 @@ class Install extends ReadyResource {
     return {
       appName: productName ?? name,
       notice: installNotice(manifest, this.link),
-      manifestHash: crypto.data(pkg).toString('hex'),
       bin,
       home,
       localAppData: process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'),
@@ -289,8 +275,6 @@ class Install extends ReadyResource {
   }
 
   async _mirrorTargets(appPath, toInstall) {
-    const rand = crypto.randomBytes(16).toString('hex')
-    this.base = path.join(os.tmpdir(), 'pear-install-' + rand)
     const tmp = path.join(this.base, 'targets')
     fs.mkdirSync(tmp, { recursive: true })
 
@@ -330,13 +314,14 @@ class Install extends ReadyResource {
       state: { home, name, upgrade, version }
     } = this
     const key = appPath + filename + ext
+    const verlink = plink.serialize({ drive: this.drive.core })
 
     this.emit('app', {
       app: filename,
       name,
       version,
       upgrade,
-      verlink: this.verlink,
+      verlink,
       key,
       tmp,
       dest

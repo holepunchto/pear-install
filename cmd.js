@@ -10,7 +10,6 @@ const Opstream = require('pear-opstream')
 const byteSize = require('tiny-byte-size')
 const { isWindows } = require('which-runtime')
 const plink = require('pear-link')
-const { ERR_INVALID_INPUT, ERR_OPERATION_FAILED } = require('pear-errors')
 const pkg = require('./package.json')
 const Install = require('.')
 
@@ -20,9 +19,6 @@ class InstallCmd extends Opstream {
   static outputs = {
     notice: ({ text }) => text,
     confirmation: () => 'Continue to install? yes (--yes)',
-    installing: ({ link }) => `Installing... ${link}`,
-    app: ({ app, version, upgrade, dest, key, verlink }) =>
-      `App: ${app}\nVersion: ${version}\nLink: ${typeof upgrade === 'string' ? upgrade : JSON.stringify(upgrade, null, 2)}\nVerlink: ${verlink}\nPathname: ${key}\nTarget: ${dest}`,
     stats({ download, peers }) {
       const dl =
         download.bytes + download.speed === 0
@@ -59,12 +55,10 @@ class InstallCmd extends Opstream {
     }
   }
 
-  static async runner(cmd, run) {
-    const { json, dhtBootstrap } = cmd.flags
-    const link = plink.normalize(cmd.args.link ?? pkg.pear.platform.key)
-    const install = (run) => InstallCmd.output(json, reviewAndInstall(link, cmd.flags, run))
-    if (run) return install(run)
-
+  static async runner(cmd) {
+    const { json, arch, only, to, dhtBootstrap, yes } = cmd.flags
+    const timeout = (cmd.flags.timeout || 30) * 1000
+    const link = cmd.args.link ?? pkg.pear.platform.key
     const bootstrap = dhtBootstrap
       ? dhtBootstrap.split(',').map((tuple) => {
           const [host, port] = tuple.split(':')
@@ -80,10 +74,24 @@ class InstallCmd extends Opstream {
     const swarm = new Hyperswarm({ bootstrap })
     swarm.on('connection', (c) => corestore.replicate(c))
 
+    const { drive } = plink.parse(link)
+    swarm.join(crypto.discoveryKey(drive.key), { server: false, client: true })
+
+    const canPrompt = !json && process.stdin.isTTY && process.stdout.isTTY
+
     try {
-      const { drive } = plink.parse(link)
-      swarm.join(crypto.discoveryKey(drive.key), { server: false, client: true })
-      return await install((opts) => new InstallCmd({ ...opts, corestore, swarm }))
+      const stream = new InstallCmd({
+        link,
+        arch,
+        only,
+        to,
+        timeout,
+        yes,
+        confirm: canPrompt ? confirm : undefined,
+        corestore,
+        swarm
+      })
+      await InstallCmd.output(json, stream)
     } finally {
       await swarm.destroy()
       await corestore.close()
@@ -97,6 +105,12 @@ class InstallCmd extends Opstream {
 
   async #op(opts) {
     const install = new Install(opts)
+    install.on('notice', (data) => {
+      this.push({ tag: 'notice', data })
+    })
+    install.on('confirmation', (data) => {
+      this.push({ tag: 'confirmation', data })
+    })
     install.on('installing', (data) => {
       this.push({ tag: 'installing', data })
     })
@@ -117,45 +131,6 @@ class InstallCmd extends Opstream {
     } finally {
       await install.close()
     }
-  }
-}
-
-async function* reviewAndInstall(link, { arch, only, to, timeout, yes, json }, run) {
-  const opts = { arch, only, to, timeout: (timeout || 30) * 1000 }
-  try {
-    let review
-    // Omit `link` so an older sidecar cannot mistake a review for an install.
-    for await (const { tag, data } of run({ reviewLink: link, ...opts })) {
-      if (tag === 'error') throw data
-      if (tag === 'final') review = data
-    }
-    if (
-      !review?.success ||
-      typeof review.notice?.prompt !== 'boolean' ||
-      !review.verlink ||
-      !review.manifestHash
-    ) {
-      throw ERR_OPERATION_FAILED('Unable to review this install.')
-    }
-    const { notice, verlink, manifestHash } = review
-    yield { tag: 'notice', data: notice }
-    if (notice.prompt) {
-      if (yes) yield { tag: 'confirmation', data: { source: '--yes' } }
-      else {
-        if (json || !process.stdin.isTTY || !process.stdout.isTTY) {
-          throw ERR_INVALID_INPUT('Install requires confirmation. Pass --yes to continue.')
-        }
-        if (!(await confirm())) throw ERR_OPERATION_FAILED('Install cancelled.')
-      }
-    }
-    for await (const event of run({ link: verlink, manifestHash, ...opts })) {
-      if (!json && (event.tag === 'installing' || event.tag === 'app')) continue
-      if (!json && event.tag === 'stats' && !process.stdout.isTTY) continue
-      yield event
-    }
-  } catch ({ code, message, stack, info }) {
-    yield { tag: 'error', data: { code, message, stack, info, success: false } }
-    yield { tag: 'final', data: { success: false } }
   }
 }
 
