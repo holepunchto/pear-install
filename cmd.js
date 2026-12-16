@@ -83,29 +83,14 @@ class InstallCmd extends Opstream {
     const canPrompt = !json && process.stdin.isTTY && process.stdout.isTTY
 
     try {
-      let manualConfirm = false
-      while (true) {
-        const stream = new InstallCmd({
-          link,
-          arch,
-          only,
-          to,
-          timeout,
-          yes: yes || manualConfirm,
-          corestore,
-          swarm
-        })
-        const result = await InstallCmd.output(json, stream, manualConfirm)
+      const opts = { link, arch, only, to, timeout, yes, corestore, swarm }
+      const result = await InstallCmd.output(json, new InstallCmd(opts))
 
-        if (result.installed || json || !canPrompt) break
-        if (result.confirmationRequired) {
-          const confirmation = await InstallCmd.confirm()
-          if (!confirmation) break
-          manualConfirm = true
-        } else {
-          break
-        }
-      }
+      if (!result.confirmationRequired || !canPrompt) return
+      if (!(await InstallCmd.confirm())) return
+
+      const stream = new InstallCmd({ ...opts, yes: true })
+      await InstallCmd.output(json, stream, true)
     } finally {
       await swarm.destroy()
       await corestore.close()
