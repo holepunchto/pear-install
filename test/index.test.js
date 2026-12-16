@@ -2,6 +2,8 @@
 const test = require('brittle')
 const path = require('path')
 const fs = require('fs')
+const process = require('process')
+const { spawn } = require('child_process')
 const createTestnet = require('hyperdht/testnet')
 const hypercoreCrypto = require('hypercore-crypto')
 const hid = require('hypercore-id-encoding')
@@ -440,4 +442,63 @@ test('_detectShellConfig derives shell name from SHELL', { skip: isWindows }, fu
   const install = new Install({ link: 'pear://x', corestore: {}, swarm: {} })
   const cfg = install._detectShellConfig('/usr/bin/zsh')
   t.is(cfg.shell, 'zsh', 'shell basename extracted from SHELL')
+})
+
+test('force install overwrites a running executable', async function (t) {
+  t.timeout(120000)
+
+  const ext = isWindows ? '.exe' : ''
+  const testnet = await createTestnet(3, t.teardown)
+  const key = await seed(t, {
+    bootstrap: testnet.bootstrap,
+    manifest: { name: 'tbin', version: '1.0.0', upgrade: 'pear://x', bin: 'cli.js' },
+    files: { ['/by-arch/' + arch + '/app/tbin' + ext]: 'UPGRADED' }
+  })
+
+  const target = await tmp(t)
+  const dest = path.join(target, 'tbin' + ext)
+  const args = isWindows ? ['-n', '999', '127.0.0.1'] : []
+
+  if (isWindows) {
+    const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+    fs.copyFileSync(path.join(system32, 'ping.exe'), dest)
+  } else {
+    fs.writeFileSync(dest, '#!/bin/sh\nexec sleep 90\n')
+    fs.chmodSync(dest, 0o755)
+  }
+
+  const child = spawn(dest, args, { stdio: 'ignore' })
+  t.teardown(() => child.kill())
+
+  t.ok(child.pid > 0, 'destination executable is running')
+
+  if (isWindows) {
+    const blocked = path.join(target, 'blocked' + ext)
+    fs.writeFileSync(blocked, 'BLOCKED')
+    t.exception(() => fs.renameSync(blocked, dest), 'plain overwrite of a running image is refused')
+  }
+
+  const path0 = process.env.PEAR_INSTALL_NO_PATH
+  process.env.PEAR_INSTALL_NO_PATH = '1'
+  t.teardown(() => {
+    process.env.PEAR_INSTALL_NO_PATH = path0 === undefined ? '' : path0
+  })
+
+  const storage = await tmp(t)
+  const corestore = new Corestore(storage)
+  await corestore.ready()
+  const swarm = new Hyperswarm({ bootstrap: testnet.bootstrap })
+  swarm.on('connection', (c) => corestore.replicate(c))
+  swarm.join(hypercoreCrypto.discoveryKey(key), { server: false, client: true })
+  t.teardown(async () => {
+    await swarm.destroy()
+    await corestore.close()
+  })
+
+  const link = plink.serialize({ drive: { key } })
+  const install = new Install({ link, to: target, force: true, corestore, swarm })
+
+  await install.ready()
+  t.is(fs.readFileSync(dest, 'utf8'), 'UPGRADED', 'running executable replaced by drive bytes')
+  await install.close()
 })
