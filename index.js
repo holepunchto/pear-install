@@ -416,14 +416,54 @@ class Install extends ReadyResource {
   }
 
   _move(src, dst) {
+    if (isWindows === false || fs.existsSync(dst) === false) return this._place(src, dst)
+
+    const aside = this._aside(dst)
+
+    fs.renameSync(dst, aside)
+
+    try {
+      this._place(src, dst)
+    } catch (err) {
+      this._restore(aside, dst)
+      throw err
+    }
+
+    if (fs.existsSync(dst) === false) return this._restore(aside, dst)
+
+    this._discard(aside)
+  }
+
+  _place(src, dst) {
     try {
       fs.renameSync(src, dst)
     } catch (err) {
-      if (err.code === 'ENOENT') return // ignore if path does not exist
+      if (err.code === 'ENOENT') return
       if (err.code !== 'EXDEV') throw err
       fs.cpSync(src, dst, { recursive: true, verbatimSymlinks: true })
       fs.rmSync(src, { recursive: true })
     }
+  }
+
+  _aside(dst) {
+    const { fork, length, id } = this.drive.core
+    const ext = path.extname(dst)
+    const stem = dst.slice(0, dst.length - ext.length)
+    const unique = crypto.randomBytes(2).toString('hex')
+
+    return `${stem}.onto.${fork}.${length}.${id.slice(0, 4)}.${unique}${ext}`
+  }
+
+  _restore(aside, dst) {
+    try {
+      fs.renameSync(aside, dst)
+    } catch {} // original error wins
+  }
+
+  _discard(aside) {
+    try {
+      fs.rmSync(aside, { recursive: true, force: true })
+    } catch {} // still locked, leave it
   }
 
   async _close() {
