@@ -55,15 +55,16 @@ test('JSON install shows the notice and requires --yes', { skip: isWindows }, as
   const args = ['--json', '--to', target, '--dht-bootstrap', bootstrapArg(testnet)]
 
   const refused = await run([...args, link])
-  t.ok(refused.events.find((e) => e.tag === 'error')?.data.message.includes('--yes'))
+  const refusedFinal = refused.events.find((e) => e.tag === 'final')
+  t.is(refusedFinal?.data.success, false, 'install not confirmed')
+  t.ok(refusedFinal?.data.confirmationRequired, 'final event flags confirmation required')
   t.is(refused.exitCode, 1)
   t.alike(fs.readdirSync(target), [], 'no files written without confirmation')
 
   const { events } = await run([...args, '--yes', link])
-  const notice = events.findIndex((e) => e.tag === 'notice')
-  const confirmation = events.findIndex((e) => e.tag === 'confirmation')
-  t.ok(notice !== -1 && confirmation > notice, 'notice precedes confirmation')
-  t.is(events[notice]?.data.text, 'tbin\nLicense: not declared\n\nDemo only.')
+  const notice = events.find((e) => e.tag === 'notice')
+  t.ok(notice, 'notice emitted')
+  t.is(notice?.data.text, 'tbin\nLicense: not declared\n\nDemo only.')
   t.is(events.find((e) => e.tag === 'final')?.data.success, true)
   t.is(fs.readFileSync(path.join(target, 'tbin'), 'utf8'), 'BIN', 'bin written to target')
 })

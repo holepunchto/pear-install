@@ -12,14 +12,7 @@ const plink = require('pear-link')
 const PearError = require('pear-errors')
 const ReadyResource = require('ready-resource')
 const installNotice = require('./notice.js')
-const {
-  ERR_INVALID_INPUT,
-  ERR_INVALID_MANIFEST,
-  ERR_NOT_FOUND,
-  ERR_OPERATION_FAILED,
-  ERR_PERMISSION_REQUIRED,
-  ERR_UNKNOWN
-} = PearError
+const { ERR_INVALID_MANIFEST, ERR_NOT_FOUND, ERR_PERMISSION_REQUIRED, ERR_UNKNOWN } = PearError
 
 function ERR_NETWORK_TIMEOUT(msg, info = null) {
   return new PearError(msg, ERR_NETWORK_TIMEOUT, info)
@@ -38,7 +31,6 @@ class Install extends ReadyResource {
     force,
     timeout = 30_000,
     yes,
-    confirm,
     corestore,
     swarm
   }) {
@@ -53,7 +45,6 @@ class Install extends ReadyResource {
     this.force = force
     this.timeout = timeout
     this.yes = yes
-    this.confirm = confirm
     this.state = null
     this.targets = []
     this.base = null
@@ -81,18 +72,15 @@ class Install extends ReadyResource {
     await this._openDrive({ timeout, parsed })
     this.state = await this._readManifestState()
     const { notice, bin, name } = this.state
-    if (notice.prompt) {
-      if (this.yes) {
-        this.emit('notice', notice)
-        this.emit('confirmation')
-      } else if (this.confirm) {
-        if (!(await this.confirm(notice))) throw ERR_OPERATION_FAILED('Install cancelled.')
-      } else {
-        this.emit('notice', notice)
-        throw ERR_INVALID_INPUT('Install requires confirmation. Pass --yes to continue.')
-      }
-    } else {
-      this.emit('notice', notice)
+
+    this.emit('notice', notice)
+    if (notice.prompt && !this.yes) {
+      this.emit('final', {
+        success: false,
+        confirmationRequired: true,
+        message: 'Install requires confirmation. Pass --yes to continue.'
+      })
+      return
     }
 
     const appPath = '/by-arch/' + host + '/app/'
