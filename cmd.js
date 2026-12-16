@@ -17,6 +17,7 @@ const down = isWindows ? '↓' : '⬇'
 
 class InstallCmd extends Opstream {
   static outputs = {
+    notice: ({ text }) => text,
     installing: ({ link }) => `Installing... ${link}`,
     app: ({ app, version, upgrade, dest, key, verlink }) =>
       `App: ${app}\nVersion: ${version}\nLink: ${typeof upgrade === 'string' ? upgrade : JSON.stringify(upgrade, null, 2)}\nVerlink: ${verlink}\nPathname: ${key}\nTarget: ${dest}`,
@@ -29,17 +30,15 @@ class InstallCmd extends Opstream {
     },
     path: ({ dir }) => `Added to User PATH: ${dir}\n  Restart shell for change to take effect.`,
     error: ({ message }) => message,
-    final({ success, message }) {
-      if (success) return 'Installed'
-      return message ?? 'Failed'
-    }
+    final: ({ success, message }) => (success ? 'Installed.' : (message ?? ''))
   }
-  static async output(json, stream) {
+  static async output(json, stream, confirmed) {
     let status = false
     for await (const { tag, data } of stream) {
       if (tag === 'final' && data.success === false) process.exitCode = 1
       if (json) {
         process.stdout.write(JSON.stringify({ cmd: 'install', tag, data }) + '\n')
+        if (tag === 'final') return data
         continue
       }
       if (!this.outputs[tag]) continue
@@ -50,14 +49,17 @@ class InstallCmd extends Opstream {
         status = true
         continue
       }
-      process.stdout.write(clear + line + '\n')
+      if ((tag !== 'notice' && tag !== 'installing') || !confirmed) {
+        // dont print notice or installing after confirm
+        process.stdout.write(clear + line + '\n')
+      }
       status = false
       if (tag === 'final') return data
     }
   }
 
   static async runner(cmd) {
-    const { json, arch, only, to, dhtBootstrap } = cmd.flags
+    const { json, arch, only, to, dhtBootstrap, yes } = cmd.flags
     const timeout = (cmd.flags.timeout || 30) * 1000
     const link = cmd.args.link ?? pkg.pear.platform.key
     const bootstrap = dhtBootstrap
@@ -78,9 +80,17 @@ class InstallCmd extends Opstream {
     const { drive } = plink.parse(link)
     swarm.join(crypto.discoveryKey(drive.key), { server: false, client: true })
 
+    const canPrompt = !json && process.stdin.isTTY && process.stdout.isTTY
+
     try {
-      const stream = new InstallCmd({ link, arch, only, to, timeout, corestore, swarm })
-      await InstallCmd.output(json, stream)
+      const opts = { link, arch, only, to, timeout, yes, corestore, swarm }
+      const result = await InstallCmd.output(json, new InstallCmd(opts))
+
+      if (!result.confirmationRequired || !canPrompt) return
+      if (!(await InstallCmd.confirm())) return
+
+      const stream = new InstallCmd({ ...opts, yes: true })
+      await InstallCmd.output(json, stream, true)
     } finally {
       await swarm.destroy()
       await corestore.close()
@@ -94,6 +104,9 @@ class InstallCmd extends Opstream {
 
   async #op(opts) {
     const install = new Install(opts)
+    install.on('notice', (data) => {
+      this.push({ tag: 'notice', data })
+    })
     install.on('installing', (data) => {
       this.push({ tag: 'installing', data })
     })
@@ -116,5 +129,27 @@ class InstallCmd extends Opstream {
     }
   }
 }
+
+async function confirm() {
+  const { stdin, stdout } = process
+  const input = new stdin.constructor(stdin.fd)
+  let line = ''
+  try {
+    stdout.write('Continue to install? (y/N) ')
+    for await (const chunk of input) {
+      line += chunk.toString()
+      const end = line.search(/[\r\n]/)
+      if (end !== -1) {
+        stdout.write('\n')
+        return /^y(?:es)?$/i.test(line.slice(0, end).trim())
+      }
+    }
+    return false
+  } finally {
+    input.destroy()
+  }
+}
+
+InstallCmd.confirm = confirm
 
 module.exports = InstallCmd

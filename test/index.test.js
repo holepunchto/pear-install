@@ -40,6 +40,37 @@ test('successful bin install via testnet', { skip: isWindows }, async function (
   t.is(fs.readFileSync(path.join(target, 'tbin'), 'utf8'), 'BIN', 'bin written to target')
 })
 
+test('JSON install shows the notice and requires --yes', { skip: isWindows }, async function (t) {
+  t.timeout(60000)
+  const testnet = await createTestnet(3, t.teardown)
+  const key = await seed(t, {
+    bootstrap: testnet.bootstrap,
+    manifest: {
+      name: 'tbin',
+      bin: 'cli.js',
+      pear: { disclaimer: { text: 'Demo only.', prompt: true } }
+    },
+    files: { ['/by-arch/' + arch + '/app/tbin']: 'BIN' }
+  })
+  const link = plink.serialize({ drive: { key } })
+  const target = await tmp(t)
+  const args = ['--json', '--to', target, '--dht-bootstrap', bootstrapArg(testnet)]
+
+  const refused = await run([...args, link])
+  const refusedFinal = refused.events.find((e) => e.tag === 'final')
+  t.is(refusedFinal?.data.success, false, 'install not confirmed')
+  t.ok(refusedFinal?.data.confirmationRequired, 'final event flags confirmation required')
+  t.is(refused.exitCode, 1)
+  t.alike(fs.readdirSync(target), [], 'no files written without confirmation')
+
+  const { events } = await run([...args, '--yes', link])
+  const notice = events.find((e) => e.tag === 'notice')
+  t.ok(notice, 'notice emitted')
+  t.is(notice?.data.text, 'tbin\nLicense: not declared\n\nDemo only.')
+  t.is(events.find((e) => e.tag === 'final')?.data.success, true)
+  t.is(fs.readFileSync(path.join(target, 'tbin'), 'utf8'), 'BIN', 'bin written to target')
+})
+
 test('--to creates missing target directory', { skip: isWindows }, async function (t) {
   const testnet = await createTestnet(3, t.teardown)
   const key = await seed(t, {
@@ -206,7 +237,7 @@ test(
     const { stdout } = await run(['--to', target, '--dht-bootstrap', bootstrapArg(testnet), link])
     t.ok(stdout.includes('Installing...'), 'installing message printed')
     t.ok(stdout.includes('App: tbin'), 'app message printed')
-    t.ok(stdout.includes('Installed'), 'final installed message printed')
+    t.ok(stdout.includes('Installed.'), 'final installed message printed')
   }
 )
 

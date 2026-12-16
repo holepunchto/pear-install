@@ -1,45 +1,13 @@
 'use strict'
-const fs = require('fs')
-const crypto = require('hypercore-crypto')
 const Corestore = require('corestore')
 const Hyperdrive = require('hyperdrive')
 const Hyperswarm = require('hyperswarm')
-const plink = require('pear-link')
 const tmp = require('test-tmp')
 const { command, arg, bail } = require('paparam')
 const pkg = require('../package.json')
 const InstallCmd = require('../cmd')
 const process = require('process')
 const arch = `${process.platform}-${process.arch}`
-
-async function install(cmd) {
-  const { json, only, to, dhtBootstrap } = cmd.flags
-  const timeout = (cmd.flags.timeout || 30) * 1000
-  const link = cmd.args.link
-  const bootstrap = dhtBootstrap
-    ? dhtBootstrap.split(',').map((tuple) => {
-        const [host, port] = tuple.split(':')
-        const int = +port
-        if (Number.isInteger(int) === false) throw new Error(`Invalid port: ${port}`)
-        return { host, port: int }
-      })
-    : undefined
-
-  const storage = await tmp()
-  const corestore = new Corestore(storage)
-  const swarm = new Hyperswarm({ bootstrap })
-  swarm.on('connection', (c) => corestore.replicate(c))
-  const { drive } = plink.parse(link)
-  swarm.join(crypto.discoveryKey(drive.key), { server: false, client: true })
-  try {
-    const stream = new InstallCmd({ link, only, to, timeout, corestore, swarm })
-    await InstallCmd.output(json, stream)
-  } finally {
-    await swarm.destroy()
-    await corestore.close()
-    fs.rmSync(storage, { recursive: true, force: true })
-  }
-}
 
 async function seed(t, { bootstrap, manifest, files }) {
   const storage = await tmp(t)
@@ -83,7 +51,7 @@ async function run(args) {
       'install',
       arg('[link]', 'Pear link'),
       pkg.command,
-      install,
+      InstallCmd.runner,
       bail((info) => {
         bailInfo = info
       })

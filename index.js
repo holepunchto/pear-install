@@ -11,6 +11,7 @@ const Hyperdrive = require('hyperdrive')
 const plink = require('pear-link')
 const PearError = require('pear-errors')
 const ReadyResource = require('ready-resource')
+const installNotice = require('./notice.js')
 const { ERR_INVALID_MANIFEST, ERR_NOT_FOUND, ERR_PERMISSION_REQUIRED, ERR_UNKNOWN } = PearError
 
 function ERR_NETWORK_TIMEOUT(msg, info = null) {
@@ -22,7 +23,17 @@ function ERR_EXISTS(msg, info = null) {
 }
 
 class Install extends ReadyResource {
-  constructor({ link, arch = process.arch, only, to, force, timeout = 30_000, corestore, swarm }) {
+  constructor({
+    link,
+    arch = process.arch,
+    only,
+    to,
+    force,
+    timeout = 30_000,
+    yes,
+    corestore,
+    swarm
+  }) {
     super()
     if (!corestore) throw new Error('corestore is required')
     if (!swarm) throw new Error('swarm is required')
@@ -33,6 +44,7 @@ class Install extends ReadyResource {
     this.to = to
     this.force = force
     this.timeout = timeout
+    this.yes = yes
     this.state = null
     this.targets = []
     this.base = null
@@ -50,7 +62,7 @@ class Install extends ReadyResource {
     }
   }
   async _install() {
-    const { link, arch, only, to, timeout = 30_000 } = this
+    const { link, arch, only, to, timeout } = this
     const parsed = plink.parse(link)
     if (parsed.pathname) throw new Error('Link must not have pathname')
 
@@ -59,7 +71,18 @@ class Install extends ReadyResource {
 
     await this._openDrive({ timeout, parsed })
     this.state = await this._readManifestState()
-    const { bin, name } = this.state
+    const { notice, bin, name } = this.state
+
+    this.emit('notice', notice)
+    if (notice.prompt && !this.yes) {
+      this.emit('final', {
+        success: false,
+        confirmationRequired: true,
+        message: 'Install requires confirmation. Pass --yes to continue.'
+      })
+      return
+    }
+
     const appPath = '/by-arch/' + host + '/app/'
     const supported = await this._readDriveContents('/by-arch/')
     const unsupportedArch = supported.size && !supported.has(host) ? host : null
@@ -126,6 +149,7 @@ class Install extends ReadyResource {
     const home = os.homedir()
     return {
       appName: productName ?? name,
+      notice: installNotice(manifest, this.link),
       bin,
       home,
       localAppData: process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'),

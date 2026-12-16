@@ -8,6 +8,8 @@ The published binary. With no `link`, installs the Pear platform. With a `pear:/
 npx pear-install [link]
 ```
 
+Set `pear.disclaimer.text` in `package.json` to show a notice and `pear.disclaimer.prompt: true` to ask before installing. `pear.terms.url` shows a terms link; `pear.terms.inApp: true` says the app will ask for acceptance on first open.
+
 ### Flags
 
 - `--arch <arch>` — target architecture (e.g. `x64` or `arm64`; defaults to `process.arch`)
@@ -15,6 +17,7 @@ npx pear-install [link]
 - `--only <paths>` — comma-separated filenames to install
 - `--timeout <seconds>` — network timeout (default `30`)
 - `--dht-bootstrap <nodes>` — comma-separated `host:port`
+- `--yes` — confirm installation without prompting; still displays the notice
 - `--json` — newline-delimited JSON output (one `{ cmd: 'install', tag, data }` per line)
 
 ### Default install destinations
@@ -38,6 +41,8 @@ const Install = require('pear-install')
 - `to` _(string, optional)_ — target directory
 - `only` _(string, optional)_ — comma-separated filenames
 - `timeout` _(number, optional)_ — milliseconds, default `30000`
+- `yes` _(boolean, optional)_ — skip the confirmation prompt when the app's disclaimer requests one
+- `confirm` _(function, optional)_ — `async () => boolean`; called to ask for confirmation when the disclaimer requests a prompt and `yes` is not set. Installation is refused if omitted.
 - `corestore` _(Corestore, required)_ — injected corestore; not closed by `install.close()`
 - `swarm` _(Hyperswarm, required)_ — injected swarm; not destroyed by `install.close()`
 
@@ -73,6 +78,8 @@ await corestore.close()
 
 ### Events
 
+- `notice` → `{ text, prompt }` — formatted publisher/license/disclaimer/terms text, derived from `pear.disclaimer` and `pear.terms` in the app's `package.json`
+- `confirmation` — emitted instead of calling `confirm` when `yes` is set
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`
@@ -110,12 +117,14 @@ For embedding in another CLI. Wraps `Install` as a `pear-opstream` of `{ tag, da
 ```js
 const InstallCmd = require('pear-install/cmd')
 
-const stream = new InstallCmd({ link, arch, to, only, bootstrap, timeout })
+const stream = new InstallCmd({ link, arch, to, only, bootstrap, timeout, yes, confirm })
 await InstallCmd.output(json, stream)
 ```
 
 ### Tags
 
+- `notice` → `{ text, prompt }`
+- `confirmation`
 - `installing` → `{ link, host }`
 - `app` → `{ app, name, version, upgrade, verlink, key, dest }`
 - `stats` → `{ download, upload, peers }`
@@ -134,7 +143,7 @@ Returns the `final` record.
 
 ### `await InstallCmd.runner(cmd)`
 
-Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner. Creates `InstallCmd` instance and passes it to `InstallCmd.output`
+Pass directly as a [paparam](https://github.com/holepunchto/paparam) command runner. Creates an `InstallCmd` instance and passes it to `InstallCmd.output`.
 
 - `cmd` is a [paparam](https://github.com/holepunchto/paparam) `cmd` instance
 
